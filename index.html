@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ガソリン代 計算 — 距離と燃費と単価からドライブの燃料代と割り勘を概算</title>
+<style>
+  :root{--bg:#0f1117;--card:#1a1d27;--card2:#232734;--ink:#e8eaf0;--sub:#9aa3b8;--accent:#5b8cff;--accent2:#3ad29f;--line:#2c3142;--warn:#ffb454}
+  @media (prefers-color-scheme:light){:root{--bg:#f5f6fa;--card:#fff;--card2:#eef1f7;--ink:#1a1d27;--sub:#5a6378;--line:#e2e6ef}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Noto Sans JP",system-ui,sans-serif;line-height:1.6}
+  header{max-width:760px;margin:0 auto;padding:28px 20px 6px}
+  h1{font-size:1.5rem;margin:0 0 4px}.lead{color:var(--sub);font-size:.92rem;margin:0}
+  main{max-width:760px;margin:0 auto;padding:12px 20px 60px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+  label{display:block;font-size:.85rem;color:var(--sub);margin:10px 0 4px}
+  input,select{width:100%;padding:10px 12px;background:var(--card2);border:1px solid var(--line);border-radius:8px;color:var(--ink);font-size:1rem}
+  .row2{display:flex;gap:12px}.row2>div{flex:1}
+  label.ck{display:flex;align-items:center;gap:8px;color:var(--ink);margin-top:14px}
+  label.ck input{width:auto}
+  button.act{cursor:pointer;border:none;border-radius:9px;padding:11px 20px;font-weight:600;background:var(--accent);color:#fff;margin-top:14px;width:100%}
+  .btn-ghost{background:var(--card2);color:var(--ink);border:1px solid var(--line);cursor:pointer;border-radius:8px;padding:8px 12px;font-weight:600;width:auto}
+  .big{text-align:center;padding:10px 0}
+  .big .n{font-size:2rem;font-weight:800;color:var(--accent2)}
+  .big .u{color:var(--sub);font-size:.85rem}
+  .res-row{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--line)}
+  .res-row .k{color:var(--sub);font-size:.9rem}.res-row .v{font-weight:700;font-variant-numeric:tabular-nums}
+  .hint{color:var(--sub);font-size:.78rem;margin-top:4px}
+  .foot{color:var(--sub);font-size:.8rem;text-align:center;margin-top:20px}
+  .disc{color:var(--sub);font-size:.8rem;margin-top:14px;border-top:1px solid var(--line);padding-top:10px}
+  .hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>⛽ ガソリン代 計算</h1>
+  <p class="lead">走行距離・燃費（km/L）・ガソリン単価を入れると、片道/往復の燃料代と、割り勘した1人あたりの金額を概算します。入力は端末内のみ・外部送信なし。</p>
+</header>
+<main>
+  <div class="card">
+    <label>走行距離（km・片道）</label>
+    <input type="number" id="dist" inputmode="decimal" placeholder="例: 120">
+    <div class="row2">
+      <div><label>燃費（km/L）</label><input type="number" id="nenpi" inputmode="decimal" placeholder="例: 15"></div>
+      <div><label>ガソリン単価（円/L）</label><input type="number" id="price" inputmode="decimal" value="175" placeholder="例: 175"></div>
+    </div>
+    <p class="hint">燃費は車のカタログ値や満タン法の実測値を。単価はガソリンスタンドの表示額を入れてください。</p>
+    <label class="ck"><input type="checkbox" id="round" checked> 往復で計算する</label>
+    <label>割り勘する人数（任意）</label>
+    <input type="number" id="people" inputmode="numeric" placeholder="例: 4（空欄なら割り勘なし）">
+    <button class="act" id="calc">ガソリン代を計算する</button>
+  </div>
+
+  <div class="card" id="res" style="display:none">
+    <div class="big"><div class="n" id="total"></div><div class="u" id="totalLabel"></div></div>
+    <div class="res-row"><span class="k">走行距離</span><span class="v" id="totalDist"></span></div>
+    <div class="res-row"><span class="k">必要なガソリン量</span><span class="v" id="liters"></span></div>
+    <div class="res-row" id="perPersonRow"><span class="k">1人あたり（割り勘）</span><span class="v" id="perPerson"></span></div>
+    <div style="margin-top:12px"><button class="btn-ghost" id="copy">結果をコピー</button></div>
+    <div class="disc">※ 「距離 ÷ 燃費 × 単価」で計算した概算です。実際の燃費は運転の仕方・渋滞・エアコン使用・積載で変動し、高速料金・駐車場代は含みません。</div>
+  </div>
+  <p class="foot">完全オフライン。入力内容は外部に送信されません。</p>
+</main>
+<script>
+(function(){
+  "use strict";
+  var $=function(id){return document.getElementById(id);};
+  function num(id){var v=parseFloat($(id).value);return isNaN(v)?null:v;}
+  function yen(x){return "¥"+Math.round(x).toLocaleString("ja-JP");}
+  function r2(x){return Math.round(x*100)/100;}
+
+  $("calc").addEventListener("click",function(){
+    var dist=num("dist"), nenpi=num("nenpi"), price=num("price");
+    if(dist===null||nenpi===null||price===null||dist<0||nenpi<=0||price<0) return;
+    var round=$("round").checked;
+    var totalDist=round?dist*2:dist;
+    var liters=totalDist/nenpi;
+    var cost=liters*price;
+
+    $("total").textContent=yen(cost);
+    $("totalLabel").textContent=(round?"往復":"片道")+"の燃料代（目安）";
+    $("totalDist").textContent=r2(totalDist)+" km"+(round?"（往復）":"（片道）");
+    $("liters").textContent=r2(liters)+" L";
+
+    var people=num("people");
+    if(people!==null && people>=1){
+      $("perPersonRow").classList.remove("hide");
+      $("perPerson").textContent=yen(cost/people)+" × "+Math.round(people)+"人";
+    } else {
+      $("perPersonRow").classList.add("hide");
+    }
+
+    $("res").style.display="block";
+    $("res").__data={total:yen(cost),label:(round?"往復":"片道"),dist:r2(totalDist),liters:r2(liters),per:(people!==null&&people>=1)?yen(cost/people):null,people:people};
+    $("res").scrollIntoView({behavior:"smooth",block:"nearest"});
+  });
+
+  $("copy").addEventListener("click",function(){
+    var d=$("res").__data; if(!d)return;
+    var text="【ガソリン代の概算】\n"+d.label+" "+d.dist+"km / "+d.liters+"L\n燃料代: "+d.total+(d.per?("\n1人あたり: "+d.per+"("+Math.round(d.people)+"人)"):"")+"\n※距離÷燃費×単価の概算。高速代等は含まず。";
+    if(navigator.clipboard){navigator.clipboard.writeText(text).then(function(){$("copy").textContent="コピーしました";setTimeout(function(){$("copy").textContent="結果をコピー";},1500);});}
+  });
+})();
+</script>
+</body>
+</html>
